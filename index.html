@@ -94,6 +94,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       <select id="flen" aria-label="Length"><option value="any">Any length</option><option value="s">Under 2 mi</option><option value="m">2 to 5 mi</option><option value="l">Over 5 mi</option></select>
       <select id="fsort" aria-label="Sort"><option value="long">Longest first</option><option value="short">Shortest first</option><option value="az">A to Z</option></select>
       <label class="mut"><input type="checkbox" id="ffav"> Saved only</label></div>
+    <div class="quick" id="featured" style="padding:0 0 8px"></div>
     <p class="mut" id="areaNote">Loading trails from OpenStreetMap…</p>
     <div id="list"></div>
   </section>
@@ -163,15 +164,20 @@ const TERR='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.
 const S={mode:'hike',flow:null,units:'us',trails:[],sel:null,wx:null,goal:'end',rec:false,paused:false,track:[],pos:null,startT:0,pauseMs:0,pauseAt:0,
   sim:null,simClock:0,simD:0,simDir:1,reachedEnd:false,updates:null,lastUpdD:0,lastUpdT:0,ai:false,spin:null};
 const now=()=>S.sim?S.simClock:Date.now();
+/* Popular areas ship with the app so they load instantly even when the free map data servers are busy. */
+const REGIONS=[{id:'yosemite',bb:[37.68,-119.72,37.80,-119.48]},{id:'tahoe',bb:[38.90,-120.20,39.00,-120.05]},{id:'tamalpais',bb:[37.86,-122.65,37.95,-122.52]},
+  {id:'bigbasin',bb:[37.12,-122.30,37.22,-122.16]},{id:'joshuatree',bb:[33.98,-116.22,34.06,-116.08]},{id:'pointlobos',bb:[36.48,-121.98,36.58,-121.88]},
+  {id:'americanriver',m:'paddle',bb:[38.52,-121.52,38.70,-121.15]},{id:'russianriver',m:'paddle',bb:[38.42,-123.10,38.56,-122.85]},
+  {id:'mammoth',m:'snow',bb:[37.60,-119.08,37.66,-118.98]},{id:'palisades',m:'snow',bb:[39.16,-120.29,39.22,-120.20]}];
 const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[1]-a[1])*r,dn=(b[0]-a[0])*r,x=Math.sin(dl/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x));};
 const lineLen=c=>{let d=0;for(let i=1;i<c.length;i++)d+=hav(c[i-1],c[i]);return d;};
 const fmtD=m=>S.units==='us'?(m<160?Math.round(m*3.281)+' ft':(m/1609.34).toFixed(m<16000?1:0)+' mi'):(m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km');
 const fmtE=m=>S.units==='us'?Math.round(m*3.281).toLocaleString()+' ft':Math.round(m).toLocaleString()+' m';
-const fmtH=h=>{const t=Math.round(h*60);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+const fmtH=h=>{const t=Math.round(h*60);if(t<60)return t+' min';return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
 const clock=min=>{min=((Math.round(min)%1440)+1440)%1440;let h=Math.floor(min/60),m=min%60,ap=h<12?'AM':'PM';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap;};
 const hhmm=s=>{const m=/T(\d\d):(\d\d)/.exec(s||'');return m?(+m[1])*60+(+m[2]):null;};
 const SAC={hiking:['Easy path','#1f9d55'],mountain_hiking:['Mountain hiking','#2b6cd9'],demanding_mountain_hiking:['Demanding','#d93636'],alpine_hiking:['Alpine','#d93636'],demanding_alpine_hiking:['Hard alpine','#8b1c1c'],difficult_alpine_hiking:['Expert alpine','#8b1c1c']};
-const POI={peak:['Peak','#7a4b1e'],viewpoint:['Viewpoint','#8e44ad'],camp_site:['Campsite','#1f9d55'],camp_pitch:['Tent site','#1f9d55'],waterfall:['Waterfall','#1d7fd6'],drinking_water:['Water','#0aa5b5'],toilets:['Restroom','#777'],trailhead:['Trailhead','#E8641B'],
+const POI={peak:['Peak','#7a4b1e'],viewpoint:['Viewpoint','#8e44ad'],camp_site:['Campsite','#1f9d55'],camp_pitch:['Tent site','#1f9d55'],waterfall:['Waterfall','#1d7fd6'],drinking_water:['Water source','#0aa5b5'],toilets:['Restroom','#777'],trailhead:['Trailhead','#E8641B'],
   shelter:['Shelter','#a0522d'],wilderness_hut:['Backcountry hut','#a0522d'],alpine_hut:['Mountain hut','#a0522d'],firepit:['Fire ring','#d93636'],picnic_site:['Picnic area','#6a9a1f'],
   slipway:['Boat ramp','#0b5394'],put_in:['Put-in / take-out','#0b5394'],rapid:['Rapids','#d93636'],weir:['Weir / low dam: danger','#8b1c1c'],dam:['Dam','#8b1c1c'],station:['Ski lift station','#141414'],ranger_station:['Ranger station','#1f6b3a']};
 /* Each mode is its own app: what lines to load, what spots to show, how fast you move, what to pack. */
@@ -245,7 +251,7 @@ map.on('load',()=>{
 });
 $('#areaBtn').onclick=()=>loadArea();
 renderLegend();
-$$('#modes button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;$$('#modes button').forEach(x=>x.classList.toggle('on',x===b));renderLegend();
+$$('#modes button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;$$('#modes button').forEach(x=>x.classList.toggle('on',x===b));renderLegend();renderFeat();
   S.sel=null;S.trails=[];map.setFilter('trail-sel',['==',['get','i'],-1]);$('#v-trail').innerHTML='<div class="empty">Pick one on the map or in Explore.</div>';
   $('#goal').value=S.goal=S.mode==='paddle'?'end':S.goal;document.querySelector('#v-explore h2').textContent=cap(M().noun)+'s in view';showView('explore');loadArea();});
 
@@ -280,10 +286,15 @@ async function overpassNet(q){for(let a=0;a<4;a++){for(const u of OVER){const ac
 async function loadArea(){
   if(map.getZoom()<11.5){$('#areaNote').textContent='Zoom in closer to load trails.';return;}
   const b=map.getBounds(),bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(n=>n.toFixed(4)).join(',');
-  status('Loading trails…');$('#areaBtn').style.display='none';
+  status('Loading trails…');$('#areaNote').textContent='Loading '+M().noun+'s here…';$('#areaBtn').style.display='none';
   const md=M(),q=`[out:json][timeout:40];(${md.ways(bb)});out geom;(${md.nodes(bb)});out center;`;
-  let j;S.loading=true;try{j=await overpass(q);}catch(e){S.loading=false;status('');$('#areaBtn').style.display='block';$('#areaNote').textContent='The free map data server is busy. Try "Search this area" again in a minute.';return;}
-  S.loading=false;const by=new Map(),pois=[];
+  let j;S.loading=true;const tok=S.loadTok=(S.loadTok||0)+1;
+  if(S.lastMode!==S.mode){S.lastMode=S.mode;S.trails=[];S.pois=[];setSrc('trails',[]);setSrc('pois',[]);$('#list').innerHTML='';}
+  const ctr=map.getCenter(),reg=REGIONS.find(r=>(r.m||'hike')===(S.mode==='camp'?'hike':S.mode)&&ctr.lat>r.bb[0]&&ctr.lat<r.bb[2]&&ctr.lng>r.bb[1]&&ctr.lng<r.bb[3]);
+  if(reg){try{if(!reg.data)reg.data=await (await fetch('data/'+reg.id+'.json')).json();const [s0,w0,n0,e0]=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()],inb=p=>p.lat>s0&&p.lat<n0&&p.lon>w0&&p.lon<e0;
+    j={elements:reg.data.elements.filter(e=>e.geometry?e.geometry.some(inb):inb(e.center||e))};}catch(e){j=null;}}
+  try{if(!j)j=await overpass(q);}catch(e){if(tok!==S.loadTok)return;S.loading=false;status('');$('#areaBtn').style.display='block';$('#areaNote').textContent='The free map data server is busy. Try "Search this area" again in a minute.';return;}
+  if(tok!==S.loadTok)return;S.loading=false;const by=new Map(),pois=[];
   for(const el of j.elements){const t=el.tags||{};
     if(el.type==='way'&&el.geometry){const k=t.name||t['piste:name']||(S.mode==='snow'?({downhill:'Unnamed run',nordic:'Cross-country loop',skitour:'Skin track',hike:'Snowshoe trail',sled:'Sled hill'}[t['piste:type']]||'Snow route')+(t['piste:ref']||t.ref?' '+(t['piste:ref']||t.ref):''):'Unnamed');
       if(!by.has(k))by.set(k,{name:k,segs:[],tags:{}});const g=by.get(k);
@@ -301,7 +312,7 @@ async function loadArea(){
   setSrc('pois',pois);status('');renderList();
 }
 function renderList(){const md=M(),kinds={};S.pois.forEach(f=>kinds[f.properties.kind]=(kinds[f.properties.kind]||0)+1);
-  $('#areaNote').textContent=S.trails.length?`${S.trails.length} ${md.noun}s here, plus ${Object.entries(kinds).map(([k,n])=>n+' '+POI[k][0].toLowerCase()+(n>1&&!/s$/.test(POI[k][0])?'s':'')).join(', ')||'no marked spots'}. Tap one to see its details.`:`No ${md.noun}s found here. Move the map and press "Search this area".`;
+  $('#areaNote').textContent=S.trails.length?`${S.trails.length} ${md.noun}${S.trails.length>1?"s":""} here, plus ${Object.entries(kinds).map(([k,n])=>n+' '+POI[k][0].toLowerCase()+(n>1&&!/s$/.test(POI[k][0])?'s':'')).join(', ')||'no marked spots'}. Tap one to see its details.`:`No ${md.noun}s found here. Move the map and press "Search this area".`;
   const F=favs();$('#list').innerHTML=filtered().map(t=>`<div class="trail" data-i="${t.i}"><div class="dot" style="background:${lineColor(t)}"></div><div><b>${esc(t.name)}</b><span class="mut">${esc(lineKind(t))}${t.tags.surface?' · '+esc(t.tags.surface):''}</span></div><div class="num">${fmtD(t.len)} <button class="star" data-n="${esc(t.name)}" aria-label="Save trail">${F.includes(t.name)?'★':'☆'}</button></div></div>`).join('');
   $$('#list .trail').forEach(d=>d.onclick=e=>{if(e.target.classList.contains('star')){toggleFav(e.target.dataset.n);renderList();return;}select(+d.dataset.i);});
 }
@@ -318,8 +329,9 @@ function sample(path,n){const cum=[0];for(let i=1;i<path.length;i++)cum.push(cum
   const tot=cum[cum.length-1],out=[];let j=1;
   for(let k=0;k<n;k++){const d=tot*k/(n-1);while(j<path.length-1&&cum[j]<d)j++;const a=path[j-1],b=path[j],f=cum[j]===cum[j-1]?0:(d-cum[j-1])/(cum[j]-cum[j-1]);
     out.push({p:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],d});}return out;}
-const ups=(e,a,b)=>{let s=0;for(let i=a+1;i<=b;i++)s+=Math.max(0,e[i]-e[i-1]);return s;};
-const downs=(e,a,b)=>{let s=0;for(let i=a+1;i<=b;i++)s+=Math.max(0,e[i-1]-e[i]);return s;};
+/* Count climbing only once a rise passes 10 m, so map noise on cliffs doesn't inflate totals. */
+const ups=(e,a,b)=>{let s=0,r=e[a];for(let i=a+1;i<=b;i++){if(e[i]-r>=10){s+=e[i]-r;r=e[i];}else if(e[i]<r)r=e[i];}return s;};
+const downs=(e,a,b)=>{let s=0,r=e[a];for(let i=a+1;i<=b;i++){if(r-e[i]>=10){s+=r-e[i];r=e[i];}else if(e[i]>r)r=e[i];}return s;};
 async function select(i){
   const t=S.trails[i];if(!t)return;S.sel=t;stopSpin();
   map.setFilter('trail-sel',['==',['get','i'],i]);
@@ -334,14 +346,15 @@ async function select(i){
 }
 function rating(t){if(!t.prof||S.mode==='paddle')return null;if(S.mode==='snow'&&PIS[t.tags['piste:difficulty']])return [PIS[t.tags['piste:difficulty']][0],'ok'];const mi=t.len/1609.34,ft=t.prof.gain*3.281,sc=Math.sqrt(ft*2*mi);
   return sc<50?['Easy','ok']:sc<100?['Moderate','ok']:sc<150?['Moderately hard','warn']:sc<200?['Hard','bad']:['Very hard','bad'];}
-const rtHours=t=>{const md=M(),km=(t.prof?t.prof.tot:t.len)/1000;if(S.mode==='paddle')return km/md.kmh;return 2*km/md.kmh+(t.prof?(t.prof.gain+t.prof.loss)/md.climb:0);};
+const isDH=t=>S.mode==='snow'&&t.tags&&t.tags['piste:type']==='downhill';
+const rtHours=t=>{const md=M(),km=(t.prof?t.prof.tot:t.len)/1000;if(S.mode==='paddle')return km/md.kmh;if(isDH(t))return km/18;return 2*km/md.kmh+(t.prof?(t.prof.gain+t.prof.loss)/md.climb:0);};
 const WX=c=>c===0?'Clear':c<=3?'Partly cloudy':c<=48?'Fog':c<=57?'Drizzle':c<=67?'Rain':c<=77?'Snow':c<=82?'Rain showers':c<=86?'Snow showers':'Thunderstorms';
 function gearFor(t){const g=[['First aid kit','Always: blisters, cuts, sprains','first aid kit'],['Emergency blanket + whistle','Always: weighs almost nothing','emergency blanket']];
   const extra={camp:[['Tent or shelter','Check the campsite rules for permits','tent'],['Sleeping bag + pad','Rated below tonight\'s low','sleeping bag'],['Water filter','Treat stream and spring water','water filter'],['Camp stove + fuel','Many areas ban open fires in summer','camp stove']],
     paddle:[['Life jacket (PFD)','Wear it, do not just pack it','life jacket'],['Dry bag','Phone, keys, spare layer','dry bag'],['Throw rope','For moving water and rescues','rope'],['Water shoes','Rocky put-ins and portages','water shoes']],
     snow:[['Traction / microspikes','Icy trail sections','microspikes'],['Insulated gloves + spare','Wet gloves freeze fast','gloves'],['Hand warmers','Cheap insurance','hand warmers'],['Goggles','Wind, glare and blowing snow','goggles']]}[S.mode]||[];
   g.push(...extra);
-  const h=rtHours(t),w=S.wx,d=w&&w.daily;g.unshift(['Water: about '+(S.units==='us'?Math.ceil(h*0.5/0.946*10)/10+' qt':Math.ceil(h*0.5*10)/10+' L'),`Half a liter per hour for a ${fmtH(h)} round trip`,'water bottle']);
+  const h=rtHours(t),w=S.wx,d=w&&w.daily;g.unshift(['Water: about '+(S.units==='us'?Math.ceil(h*0.5/0.946*10)/10+' qt':Math.ceil(h*0.5*10)/10+' L'),`Half a liter per hour for a ${fmtH(h)} ${S.mode==="paddle"?"float":isDH(t)?"run":"round trip"}`,'water bottle']);
   if(d&&d.precipitation_probability_max[0]>=30)g.push(['Rain jacket',`${d.precipitation_probability_max[0]}% chance of rain today`,'rain jacket']);
   if(d&&d.temperature_2m_min[0]<50)g.push(['Warm layer',`Low of ${Math.round(d.temperature_2m_min[0])}°F`,'jacket']);
   if(d&&d.temperature_2m_max[0]>78)g.push(['Sun hat + sunscreen',`High of ${Math.round(d.temperature_2m_max[0])}°F`,'hat']);
@@ -352,9 +365,9 @@ function renderTrail(){const t=S.sel;if(!t)return;const p=t.prof,r=rating(t),w=S
   const nowM=new Date();const def=String(nowM.getHours()).padStart(2,'0')+':'+String(nowM.getMinutes()).padStart(2,'0');
   $('#v-trail').innerHTML=`<h2>${esc(t.name)}</h2>
   <div class="chips">${r?`<span class="chip">${r[0]}</span>`:''}${SAC[t.tags.sac_scale]?`<span class="chip">${SAC[t.tags.sac_scale][0]}</span>`:''}${t.tags.surface?`<span class="chip">${esc(t.tags.surface)}</span>`:''}${t.tags.trail_visibility?`<span class="chip">Trail visibility: ${esc(t.tags.trail_visibility)}</span>`:''}</div>
-  <div class="stats"><div class="stat"><span>Length, one way</span><b>${fmtD(t.len)}</b></div><div class="stat"><span>Elevation gain</span><b>${p?fmtE(p.gain):'–'}</b></div>
-  <div class="stat"><span>High point</span><b>${p?fmtE(p.hi):'–'}</b></div><div class="stat"><span>Steepest part</span><b>${p?Math.round(p.mg*100)+'%':'–'}</b></div>
-  <div class="stat"><span>${S.mode==='paddle'?'Float time, one way':'Out-and-back time'}</span><b>${fmtH(h)}</b></div><div class="stat"><span>Low point</span><b>${p?fmtE(p.lo):'–'}</b></div></div>
+  <div class="stats"><div class="stat"><span>Length, one way</span><b>${fmtD(t.len)}</b></div><div class="stat"><span>${S.mode==='paddle'?'Total drop':isDH(t)?'Vertical drop':'Elevation gain'}</span><b>${p?fmtE(S.mode==='paddle'||isDH(t)?p.hi-p.lo:p.gain):'–'}</b></div>
+  <div class="stat"><span>High point</span><b>${p?fmtE(p.hi):'–'}</b></div>${S.mode==='paddle'?`<div class="stat"><span>Average gradient</span><b>${p?(S.units==='us'?Math.round((p.hi-p.lo)*3.281/(t.len/1609.34))+' ft/mi':Math.round((p.hi-p.lo)/(t.len/1000))+' m/km'):'–'}</b></div>`:`<div class="stat"><span>Steepest part</span><b>${p?Math.round(p.mg*100)+'%':'–'}</b></div>`}
+  <div class="stat"><span>${S.mode==='paddle'?'Float time, one way':isDH(t)?'Ride time, top to bottom':'Out-and-back time'}</span><b>${fmtH(h)}</b></div><div class="stat"><span>Low point</span><b>${p?fmtE(p.lo):'–'}</b></div></div>
   <h3>Elevation profile</h3>${p?`<div class="fig" id="prof"><svg></svg></div><p class="mut" id="profRead">Move along the chart to see that spot on the map.</p>`:'<p class="mut">Elevation is not available right now.</p>'}
   <h3>Weather at the trail today</h3>${w&&w.current?`<div class="stats"><div class="stat"><span>${WX(w.current.weather_code)}</span><b>${Math.round(w.current.temperature_2m)}°F</b></div><div class="stat"><span>High / low</span><b>${Math.round(d.temperature_2m_max[0])}° / ${Math.round(d.temperature_2m_min[0])}°</b></div><div class="stat"><span>Rain chance</span><b>${d.precipitation_probability_max[0]??0}%</b></div><div class="stat"><span>Wind</span><b>${Math.round(w.current.wind_speed_10m)} mph</b></div><div class="stat"><span>Sunrise</span><b>${clock(hhmm(d.sunrise[0]))}</b></div><div class="stat"><span>Sunset</span><b>${clock(hhmm(d.sunset[0]))}</b></div></div>`:'<p class="mut">Weather is not available right now.</p>'}${extrasHtml()}
   <h3>Will I be back before dark?</h3><div class="card"><label class="mut">Start time (trail's local time) <input type="time" id="stT" value="${def}"></label><div id="dark"></div></div>
@@ -472,7 +485,7 @@ $('#quick').innerHTML=QUICK.map(x=>`<button type="button">${x}</button>`).join('
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 $('#mic').onclick=()=>{if(!SR){bot('Voice input is not supported in this browser. Type your question instead.');return;}try{const r=new SR();r.lang='en-US';r.onresult=e=>ask(e.results[0][0].transcript);r.start();$('#mic').textContent='…';r.onend=()=>$('#mic').textContent='🎤';}catch(e){}};
 bot("Hi! I'm your NOVU trail guide. Pick a trail, start a hike, and ask me how far you have left. Say \"update me every half mile\" for live updates.");
-fetch('/api/guide/status').then(r=>r.json()).then(j=>S.ai=!!j.ok).catch(()=>{});
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))fetch('/api/guide/status').then(r=>r.json()).then(j=>S.ai=!!j.ok).catch(()=>{});
 setInterval(()=>{if(S.rec&&!S.sim)updateHike();},5000);
 
 /* ---------- my hikes ---------- */
@@ -489,6 +502,12 @@ function showHikes(fly,only){const h=only||loadHikes();setSrc('hikes',loadHikes(
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)map.once('moveend',()=>{stopSpin();const step=()=>{map.setBearing(map.getBearing()+0.08);S.spin=requestAnimationFrame(step);};S.spin=requestAnimationFrame(step);});}
 function stopSpin(){if(S.spin){if(S.spin>0)cancelAnimationFrame(S.spin);S.spin=null;const b=document.getElementById('tbird');if(b)b.classList.remove('on');}if(S.fly){clearTimeout(S.fly);S.fly=null;}}
 $('#b3dAll').onclick=()=>showHikes(true);
+/* Featured areas: one tap flies there, data is bundled so it loads instantly. */
+const FEATS={hike:[['Yosemite Valley',[-119.585,37.738],12.7],['Lake Tahoe',[-120.115,38.955],13],['Mt Tamalpais',[-122.585,37.905],13],['Big Basin',[-122.225,37.172],13],['Joshua Tree',[-116.165,34.015],13],['Point Lobos',[-121.94,36.52],13.3]],
+  paddle:[['American River',[-121.33,38.61],12],['Russian River',[-122.97,38.49],12.3]],snow:[['Mammoth Mountain',[-119.03,37.63],13.4],['Palisades Tahoe',[-120.245,39.19],13.6]]};
+function renderFeat(){const F=FEATS[S.mode==='camp'?'hike':S.mode]||[];$('#featured').innerHTML=F.map((x,i)=>`<button type="button" data-i="${i}">${x[0]}</button>`).join('');
+  $$('#featured button').forEach(b=>b.onclick=()=>{const x=F[+b.dataset.i];stopSpin();map.flyTo({center:x[1],zoom:x[2],pitch:map.getPitch(),duration:2200});map.once('moveend',loadArea);});}
+renderFeat();
 
 /* ---------- shared: elevation profile for any path ---------- */
 async function makeProf(path){try{const pts=sample(path,100);
@@ -503,7 +522,7 @@ function trailPopup(i,ll){const t=S.trails[i];if(!t)return;map.setFilter('trail-
   const el=document.createElement('div');el.className='pop';
   el.innerHTML='<b></b><div class="mut"></div><div class="mut"></div><div class="row" style="margin-top:8px"><button class="btn o sm" data-a="d">Details</button><button class="btn sm" data-a="s">Start</button><button class="btn l sm star" data-a="f"></button></div>';
   const [nm,l1,l2]=[el.querySelector('b'),...el.querySelectorAll('.mut')];nm.textContent=t.name;
-  l1.textContent=`${fmtD(t.len)} one way · ${lineKind(t)}`;l2.textContent=`About ${fmtH(rtHours(t))} ${S.mode==='paddle'?'to float':'out and back'}`;
+  l1.textContent=`${fmtD(t.len)} one way · ${lineKind(t)}`;l2.textContent=`About ${fmtH(rtHours(t))} ${S.mode==='paddle'?'to float':isDH(t)?'to ride down':'out and back'}`;
   const fb=el.querySelector('[data-a=f]');fb.textContent=favs().includes(t.name)?'★':'☆';
   el.querySelector('[data-a=d]').onclick=()=>{pop.remove();select(i);};
   el.querySelector('[data-a=s]').onclick=async()=>{pop.remove();await select(i);showView('hike');updateHike();};
@@ -564,7 +583,7 @@ function flyThrough(t){if(!t.prof)return;stopSpin();set3D(true);const pts=t.prof
 map.on('load',()=>{map.addSource('plan',{type:'geojson',data:fc()});
   map.addLayer({id:'plan-line',type:'line',source:'plan',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':'#141414','line-width':4,'line-dasharray':[1,1]}});
   map.addLayer({id:'plan-pts',type:'circle',source:'plan',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':6,'circle-color':'#fff','circle-stroke-color':'#141414','circle-stroke-width':3}});});
-map.on('click',e=>{if(!S.plan.on)return;S.plan.pts.push([e.lngLat.lng,e.lngLat.lat]);drawPlan();});
+map.on('click',e=>{if(!S.plan.on)return;S.plan.pts=[...S.plan.pts,[e.lngLat.lng,e.lngLat.lat]];drawPlan();});
 let planT;
 function drawPlan(){const P=S.plan.pts;setSrc('plan',[...(P.length>1?[{type:'Feature',geometry:{type:'LineString',coordinates:P},properties:{}}]:[]),...P.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:p},properties:{}}))]);
   const len=P.length>1?lineLen(P):0;S.plan.prof=null;$('#planUse').disabled=P.length<2;$('#planProf').hidden=true;$('#planRead').textContent='';
@@ -636,7 +655,7 @@ $('#tbird').onclick=birdsEye;
 /* One map button flips between the close-up satellite view and the bird's-eye view. On a trip it keeps following you either way. */
 S.view='close';
 function viewLabel(){const b=$('#viewBtn'),bird=S.rec?S.view==='bird':!!S.spin;b.textContent=bird?'Close-up view':'Bird\u2019s-eye view';b.classList.toggle('on',bird);}
-$('#viewBtn').onclick=()=>{
+$('#viewBtn').onclick=()=>{if(!map.isStyleLoaded()||!map.getLayer('sat'))return;
   if(S.rec){S.view=S.view==='bird'?'close':'bird';set3D(true);setBase('sat');S.camT=0;S.orbit=map.getBearing();viewLabel();if(S.pos)followCam(progress());return;}
   if(S.spin){stopSpin();setBase('sat');map.easeTo({pitch:62,zoom:15,duration:1200});}else birdsEye();viewLabel();};
 setInterval(viewLabel,1000);
