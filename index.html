@@ -65,6 +65,7 @@ input[type=time],select{font-size:16px;padding:8px;border-radius:8px;border:1px 
 .quick button{flex:none;font:600 12px Inter,sans-serif;border:1px solid var(--line);background:#fff;border-radius:20px;padding:7px 10px;cursor:pointer}
 .legend{position:absolute;left:10px;bottom:28px;background:rgba(255,255,255,.94);border-radius:10px;padding:8px 10px;font-size:12px;box-shadow:0 2px 10px rgba(0,0,0,.15);z-index:2}
 .legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+#viewBtn{position:absolute;right:12px;bottom:44px;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.3);background:#141414;color:#fff}#viewBtn.on{background:var(--o)}
 #areaBtn{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.25);display:none}
 #status{position:absolute;top:12px;left:12px;z-index:3;background:var(--k);color:#fff;padding:7px 12px;border-radius:9px;font-size:13px;display:none}
 .empty{padding:20px 6px;color:var(--mut)}
@@ -148,7 +149,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     <div id="hikes"></div>
   </section>
 </aside>
-<div id="map"><div id="status"></div><button class="btn o" id="areaBtn">Search this area</button>
+<div id="map"><div id="status"></div><button class="btn" id="viewBtn" type="button">Bird&#39;s-eye view</button><button class="btn o" id="areaBtn">Search this area</button>
   <div class="legend" id="legend"></div>
 </div>
 </main>
@@ -486,7 +487,7 @@ function showHikes(fly,only){const h=only||loadHikes();setSrc('hikes',loadHikes(
   if(!fly)return;if(!h.length){bot('No saved hikes yet.');return;}const bb=new maplibregl.LngLatBounds();h.forEach(x=>x.coords.forEach(c=>bb.extend(c)));
   set3D(true);map.fitBounds(bb,{padding:80,pitch:62,maxZoom:15,duration:1400});
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)map.once('moveend',()=>{stopSpin();const step=()=>{map.setBearing(map.getBearing()+0.08);S.spin=requestAnimationFrame(step);};S.spin=requestAnimationFrame(step);});}
-function stopSpin(){if(S.spin){cancelAnimationFrame(S.spin);S.spin=null;const b=document.getElementById('tbird');if(b)b.classList.remove('on');}if(S.fly){clearTimeout(S.fly);S.fly=null;}}
+function stopSpin(){if(S.spin){if(S.spin>0)cancelAnimationFrame(S.spin);S.spin=null;const b=document.getElementById('tbird');if(b)b.classList.remove('on');}if(S.fly){clearTimeout(S.fly);S.fly=null;}}
 $('#b3dAll').onclick=()=>showHikes(true);
 
 /* ---------- shared: elevation profile for any path ---------- */
@@ -618,7 +619,9 @@ function followCam(g){const p=S.sel&&S.sel.prof;
     if(!$('#follow').checked||Date.now()-(S.camT||0)<900||map.isMoving())return;S.camT=Date.now();unfreeze();
     const ahead=p.pts[back?Math.max(0,g.k-4):Math.min(n-1,g.k+4)].p,b=brg(S.pos,ahead);
     camB=camB==null?b:camB+((((b-camB)%360)+540)%360-180)*0.35;
-    const is3d=$('#h3d').checked;map.easeTo({center:S.pos,bearing:is3d?camB:0,pitch:is3d?62:0,zoom:is3d?15.6:16,duration:750,easing:x=>x});}
+    const is3d=$('#h3d').checked;
+    if(S.view==='bird'){S.orbit=((S.orbit||camB||0)+6)%360;map.easeTo({center:S.pos,bearing:S.orbit,pitch:66,zoom:13.6,duration:750,easing:x=>x});return;}
+    map.easeTo({center:S.pos,bearing:is3d?camB:0,pitch:is3d?62:0,zoom:is3d?15.6:16,duration:750,easing:x=>x});}
   else if($('#follow').checked&&Date.now()-(S.camT||0)>900){S.camT=Date.now();map.easeTo({center:S.pos,duration:900});}}
 /* ---------- bird's-eye: glide and circle over the mountains ---------- */
 function birdsEye(){if(S.spin){stopSpin();$('#tbird').classList.remove('on');return;}
@@ -628,8 +631,15 @@ function birdsEye(){if(S.spin){stopSpin();$('#tbird').classList.remove('on');ret
   const step=t=>{const dt=Math.min(100,t-last);last=t;a+=dt*0.00006;
     map.jumpTo({center:[c0.lng+R*Math.cos(a)*1.25,c0.lat+R*Math.sin(a)],bearing:(map.getBearing()+dt*0.012)%360,pitch:68,zoom:z});
     S.spin=requestAnimationFrame(step);};
-  setTimeout(()=>{if(!S.spin)S.spin=requestAnimationFrame(step);},950);}
+  S.spin=-1;setTimeout(()=>{if(S.spin===-1)S.spin=requestAnimationFrame(step);},950);}
 $('#tbird').onclick=birdsEye;
+/* One map button flips between the close-up satellite view and the bird's-eye view. On a trip it keeps following you either way. */
+S.view='close';
+function viewLabel(){const b=$('#viewBtn'),bird=S.rec?S.view==='bird':!!S.spin;b.textContent=bird?'Close-up view':'Bird\u2019s-eye view';b.classList.toggle('on',bird);}
+$('#viewBtn').onclick=()=>{
+  if(S.rec){S.view=S.view==='bird'?'close':'bird';set3D(true);setBase('sat');S.camT=0;S.orbit=map.getBearing();viewLabel();if(S.pos)followCam(progress());return;}
+  if(S.spin){stopSpin();setBase('sat');map.easeTo({pitch:62,zoom:15,duration:1200});}else birdsEye();viewLabel();};
+setInterval(viewLabel,1000);
 /* ---------- live coach: speaks up on its own ---------- */
 function coach(g){if(!$('#coachOn').checked||!S.rec)return;const A=S.al||(S.al={}),p=S.sel.prof;
   if(g.off>100&&!A.off){A.off=true;bot(`Heads up: you look about ${fmtD(g.off)} off the trail. Check the map before you go further.`,true);}
