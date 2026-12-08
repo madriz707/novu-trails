@@ -74,7 +74,7 @@ input[type=time],select{font-size:16px;padding:8px;border-radius:8px;border:1px 
 .pop b{font:700 19px/1.1 'Barlow Condensed',sans-serif;display:block;margin-bottom:2px}.btn.sm{min-height:34px;padding:6px 11px;font-size:13px}
 .maplibregl-popup-content{border-radius:12px;padding:12px 14px;font:14px/1.4 Inter,sans-serif}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--o);outline-offset:2px}
-@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:48vh 1fr}aside{order:2;border-right:0;border-top:1px solid var(--line)}#map{order:1}.legend{display:none}header{gap:8px}.brand{font-size:22px}}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:60vh 1fr}header{padding:6px 10px}header .btn,header button{padding:6px 10px;font-size:13px}aside{order:2;border-right:0;border-top:1px solid var(--line)}#map{order:1}.legend{display:none}header{gap:8px}.brand{font-size:22px}}
 </style></head>
 <body>
 <header>
@@ -237,15 +237,16 @@ map.on('load',()=>{
   map.addLayer({id:'trail-sel',type:'line',source:'trails',filter:['==',['get','i'],-1],paint:{'line-color':'#E8641B','line-width':['interpolate',['linear'],['zoom'],11,4,16,9]}});
   map.addLayer({id:'trail-lab',type:'symbol',source:'trails',minzoom:13,layout:{'symbol-placement':'line','text-field':['get','name'],'text-size':12,'text-font':['Noto Sans Bold']},paint:{'text-color':'#5a2c0c','text-halo-color':'#fff','text-halo-width':1.6}});
   map.addLayer({id:'track',type:'line',source:'track',paint:{'line-color':'#E11D48','line-width':5}});
-  map.addLayer({id:'pois',type:'circle',source:'pois',paint:{'circle-radius':['interpolate',['linear'],['zoom'],11,3,16,7],'circle-color':['get','c'],'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
+  map.addLayer({id:'pois',type:'circle',source:'pois',paint:{'circle-pitch-scale':'viewport','circle-radius':['interpolate',['linear'],['zoom'],11,3,16,7],'circle-color':['get','c'],'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
   map.addLayer({id:'poi-lab',type:'symbol',source:'pois',minzoom:13,layout:{'text-field':['get','label'],'text-size':11,'text-offset':[0,1.1],'text-anchor':'top','text-font':['Noto Sans Regular']},paint:{'text-color':'#222','text-halo-color':'#fff','text-halo-width':1.4}});
-  map.addLayer({id:'cursor',type:'circle',source:'cursor',paint:{'circle-radius':7,'circle-color':'#141414','circle-stroke-color':'#fff','circle-stroke-width':2}});
-  map.addLayer({id:'me',type:'circle',source:'me',paint:{'circle-radius':9,'circle-color':'#1d7fd6','circle-stroke-color':'#fff','circle-stroke-width':3}});
+  map.addLayer({id:'cursor',type:'circle',source:'cursor',paint:{'circle-pitch-scale':'viewport','circle-radius':7,'circle-color':'#141414','circle-stroke-color':'#fff','circle-stroke-width':2}});
+  map.addLayer({id:'me',type:'circle',source:'me',paint:{'circle-pitch-scale':'viewport','circle-radius':9,'circle-color':'#1d7fd6','circle-stroke-color':'#fff','circle-stroke-width':3}});
   map.on('click','trail-line',e=>{if(S.plan.on)return;trailPopup(e.features[0].properties.i,e.lngLat);});
   map.on('mouseenter','trail-line',()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave','trail-line',()=>map.getCanvas().style.cursor='');
   map.on('click','pois',e=>{const p=e.features[0].properties;new maplibregl.Popup().setLngLat(e.lngLat).setText(p.label).addTo(map);});
-  map.on('moveend',()=>{$('#areaBtn').style.display=(map.getZoom()>=11.5&&!S.loading)?'block':'none';});
+  map.on('moveend',()=>{$('#areaBtn').style.display=(map.getZoom()>=11.5&&!S.loading&&!S.rec)?'block':'none';});
+  {const a=document.querySelector('.maplibregl-ctrl-attrib');if(a&&innerWidth<900){a.classList.remove('maplibregl-compact-show');a.removeAttribute('open');}}
   for(const ev of ['mousedown','touchstart','wheel'])map.on(ev,stopSpin);
   loadArea();showHikes(false);
 });
@@ -423,7 +424,7 @@ function onPos(lon,lat){S.pos=[lon,lat];setSrc('me',[{type:'Feature',geometry:{t
   if(g){liveCheck(g);coach(g);}}
 $('#bStart').onclick=()=>{
   if(!S.sel||!S.sel.prof){bot('Pick a trail first in the Explore tab, then come back here.');showView('explore');return;}
-  S.track=[];S.rec=true;S.paused=false;S.pauseMs=0;S.reachedEnd=false;S.lastUpdD=0;S.climbed=0;S.lastEle=null;S.al={};
+  S.track=[];S.rec=true;$('#areaBtn').style.display='none';S.paused=false;S.pauseMs=0;S.reachedEnd=false;S.lastUpdD=0;S.climbed=0;S.lastEle=null;S.al={};
   if($('#simOn').checked){S.sim=true;S.simClock=Date.now();S.startT=S.simClock;S.simD=0;S.simDir=1;
     const p=S.sel.prof;S.simTimer=setInterval(()=>{if(S.paused)return;const dt=200*(+$('#simSpd').value);S.simClock+=dt;
       S.simD+=S.simDir*(M().kmh*1000/3600000)*dt;
@@ -471,16 +472,18 @@ async function answer(q){const s=q.toLowerCase(),g=progress();
     if(nm<sr||nm>=ss)return `It's dark right now. Sunrise is at ${clock(sr)} and sunset at ${clock(ss)}. Use a headlamp, stay on the trail and go slower than usual.`;
     let r=`Sunset is at ${clock(ss)}, ${fmtH((ss-nm)/60)} from now.`;
     if(g){const fin=nm+g.hrs*60;r+=fin<=ss-30?' You should finish with daylight to spare.':fin<=ss?' It will be close. Keep a steady pace and have a headlamp ready.':' At this pace you will finish after dark. Consider turning around or get your headlamp out now.';}return r;}
+  if(/calori|kcal|burn/.test(s)){if(!g)return needHike;const k=Math.round(kcalNow()),kg=(+$('#wt').value||170)*0.4536,left=Math.round(MET[S.mode]*kg*g.hrs+kg*9.81*(g.climb||0)/4184/0.25);return `About ${k.toLocaleString()} calories burned so far${left?`, and roughly ${left.toLocaleString()} more before you finish`:''}. Eat a snack every hour on long climbs.`;}
+  if(/how much water|drink|thirst|hydrat/.test(s)){if(!g)return needHike;const l=Math.max(0.25,g.hrs*0.5);return `Plan on about ${S.units==='us'?(l/0.946).toFixed(1)+' qt':l.toFixed(1)+' L'} more water for the ${fmtH(g.hrs)} left. Sip a little every 15 to 20 minutes.`;}
   if(/pace|speed|stats|how am i doing|progress/.test(s)){if(!g)return needHike;return `You've walked ${fmtD(g.walked)} in ${fmtH(g.ms/3600000)}. Moving pace: ${S.units==='us'?(g.spd/1609.34).toFixed(1)+' mph':(g.spd/1000).toFixed(1)+' km/h'}.`;}
   if(/turn around|go back|head back/.test(s)){if(!g)return needHike;const back=g.walked,h=back/g.spd;return `Turning around now means about ${fmtD(back)} back to the start, roughly ${fmtH(h)}.`;}
   if(/weather|rain|cold|hot|temperature|wind/.test(s)){const w=S.wx;if(!w||!w.current)return 'Open a trail first and I will check its weather.';return `${WX(w.current.weather_code)}, ${Math.round(w.current.temperature_2m)}°F, wind ${Math.round(w.current.wind_speed_10m)} mph. Rain chance today: ${w.daily.precipitation_probability_max[0]??0}%.`;}
   if(/where am i|nearest|near me|water|restroom|toilet|viewpoint/.test(s)){const n=nearestPoi();if(!n)return S.pos?'No marked spots close by.':needHike;return `Closest marked spot: ${n.f.properties.name} (${POI[n.f.properties.kind][0]}), ${fmtD(n.d)} away in a straight line.`;}
-  if(/help|what can you/.test(s))return 'Try: "How far left?", "Update me every half mile", "Update me every 10 minutes", "Tell me when the climbing is done", "When is sunset?", "How am I doing?", "Should I turn around?", "Stop updates".';
+  if(/help|what can you/.test(s))return 'Try: "How far left?", "Update me every half mile", "Update me every 10 minutes", "Tell me when the climbing is done", "When is sunset?", "How many calories have I burned?", "How much water do I need?", "How am I doing?", "Should I turn around?", "Stop updates".';
   if(S.ai){try{const r=await fetch('/api/guide',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,context:{trail:S.sel&&{name:S.sel.name,length:fmtD(S.sel.len),gain:S.sel.prof&&fmtE(S.sel.prof.gain)},live:g&&{left:fmtD(g.left),climbLeft:fmtE(g.climb),hoursLeft:fmtH(g.hrs),walked:fmtD(g.walked)},weather:S.wx&&S.wx.current,units:S.units}})});const j=await r.json();if(j.text)return j.text;}catch(e){}}
   return 'I can answer things like "how far left?", "update me every half mile", "when is sunset?" or "how much climbing is left?". Free-form questions need the AI brain switched on.';}
 async function ask(q){if(!q.trim())return;me(q);bot(await answer(q));}
 $('#askF').onsubmit=e=>{e.preventDefault();const v=$('#askI').value;$('#askI').value='';ask(v);};
-const QUICK=['How far left?','Update me every half mile','Update me every 10 minutes','When is sunset?','Climbing left?','How am I doing?','Stop updates'];
+const QUICK=['How far left?','Update me every half mile','Update me every 10 minutes','When is sunset?','Climbing left?','Calories burned?','How am I doing?','Stop updates'];
 $('#quick').innerHTML=QUICK.map(x=>`<button type="button">${x}</button>`).join('');$$('#quick button').forEach(b=>b.onclick=()=>ask(b.textContent));
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 $('#mic').onclick=()=>{if(!SR){bot('Voice input is not supported in this browser. Type your question instead.');return;}try{const r=new SR();r.lang='en-US';r.onresult=e=>ask(e.results[0][0].transcript);r.start();$('#mic').textContent='…';r.onend=()=>$('#mic').textContent='🎤';}catch(e){}};
@@ -549,7 +552,7 @@ $('#nearMe').onclick=()=>{if(!navigator.geolocation){$('#areaNote').textContent=
 let PARKS=null;
 map.on('load',()=>{
   map.addSource('parks',{type:'geojson',data:fc()});
-  map.addLayer({id:'parks',type:'circle',source:'parks',paint:{'circle-radius':['interpolate',['linear'],['zoom'],5,3.5,12,8],'circle-color':['match',['get','k'],'camp','#E8641B','#1f6b3a'],'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
+  map.addLayer({id:'parks',type:'circle',source:'parks',paint:{'circle-pitch-scale':'viewport','circle-radius':['interpolate',['linear'],['zoom'],5,3.5,12,8],'circle-color':['match',['get','k'],'camp','#E8641B','#1f6b3a'],'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
   map.addLayer({id:'parks-lab',type:'symbol',source:'parks',minzoom:8,layout:{'text-field':['get','n'],'text-size':11,'text-offset':[0,1.1],'text-anchor':'top','text-font':['Noto Sans Bold']},paint:{'text-color':['match',['get','k'],'camp','#8a3a0c','#1f4d2e'],'text-halo-color':'#fff','text-halo-width':1.5}});
   map.on('click','parks',e=>{if(S.plan.on)return;const p=e.features[0].properties,c=e.features[0].geometry.coordinates;parkPopup({n:p.n,t:p.t,p:c},e.lngLat);});
   map.on('mouseenter','parks',()=>map.getCanvas().style.cursor='pointer');map.on('mouseleave','parks',()=>map.getCanvas().style.cursor='');
@@ -582,7 +585,7 @@ function flyThrough(t){if(!t.prof)return;stopSpin();set3D(true);const pts=t.prof
 /* ---------- plan your own route ---------- */
 map.on('load',()=>{map.addSource('plan',{type:'geojson',data:fc()});
   map.addLayer({id:'plan-line',type:'line',source:'plan',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':'#141414','line-width':4,'line-dasharray':[1,1]}});
-  map.addLayer({id:'plan-pts',type:'circle',source:'plan',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':6,'circle-color':'#fff','circle-stroke-color':'#141414','circle-stroke-width':3}});});
+  map.addLayer({id:'plan-pts',type:'circle',source:'plan',filter:['==',['geometry-type'],'Point'],paint:{'circle-pitch-scale':'viewport','circle-radius':6,'circle-color':'#fff','circle-stroke-color':'#141414','circle-stroke-width':3}});});
 map.on('click',e=>{if(!S.plan.on)return;S.plan.pts=[...S.plan.pts,[e.lngLat.lng,e.lngLat.lat]];drawPlan();});
 let planT;
 function drawPlan(){const P=S.plan.pts;setSrc('plan',[...(P.length>1?[{type:'Feature',geometry:{type:'LineString',coordinates:P},properties:{}}]:[]),...P.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:p},properties:{}}))]);
@@ -640,7 +643,7 @@ function followCam(g){const p=S.sel&&S.sel.prof;
     camB=camB==null?b:camB+((((b-camB)%360)+540)%360-180)*0.35;
     const is3d=$('#h3d').checked;
     if(S.view==='bird'){S.orbit=((S.orbit||camB||0)+6)%360;map.easeTo({center:S.pos,bearing:S.orbit,pitch:66,zoom:13.6,duration:750,easing:x=>x});return;}
-    map.easeTo({center:S.pos,bearing:is3d?camB:0,pitch:is3d?62:0,zoom:is3d?15.6:16,duration:750,easing:x=>x});}
+    map.easeTo({center:S.pos,bearing:is3d?camB:0,pitch:is3d?(innerHeight>innerWidth?54:62):0,zoom:is3d?(innerHeight>innerWidth?15.2:15.6):16,duration:750,easing:x=>x});}
   else if($('#follow').checked&&Date.now()-(S.camT||0)>900){S.camT=Date.now();map.easeTo({center:S.pos,duration:900});}}
 /* ---------- bird's-eye: glide and circle over the mountains ---------- */
 function birdsEye(){if(S.spin){stopSpin();$('#tbird').classList.remove('on');return;}
